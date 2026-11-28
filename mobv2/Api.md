@@ -1,11 +1,12 @@
 # MÖB V2 前端与运维 API
 
-本文依据当前 `out/` 编译产物ABI和实际源码整理。当前版本尚未部署，部署后必须把下列占位符替换为本次部署日志中的代理地址；前端、operator和keeper不得使用implementation地址。
+本文依据当前 `out/` 编译产物ABI和实际源码整理。现有业务代理原址升级，前端必须改用本次双稳定币ABI；新PriceOracle和新MobAirdrop使用新代理地址，任何调用方均不得使用implementation地址。
 
 ## 1. 单位和通用规则
 
 - MÖB、NCN数量均为代币原始最小单位，当前两者为18位精度。
-- USDT金额均为部署所用USDT合约的原始最小单位。前端必须读取 `USDT.decimals()`，不能假定18位。
+- U金额由USDT或USDB表示，二者1:1且精度必须相同。前端读取代币`decimals()`，不得假定18位。
+- 用户在购卡、激活和续费时逐笔传入USDT或USDB地址；U类领取和卖出不传币种，合约自动整笔USDT优先、整笔USDB兜底，禁止拆分。
 - 时间均为Unix秒。
 - 比例统一使用基点：`10000 = 100%`、`15000 = 1.5倍`、`30000 = 3倍`、`60000 = 6倍`。
 - “历史累计”不会因领取、卡牌出局或时间变化而减少；“当前待领/当前可用/剩余额度”会随交易变化；“预览”只读且不锁定价格。
@@ -55,6 +56,44 @@ MOB_V2_GATEWAY_PROXY 0x4B70e17c5Bd9Ba82cdC336Cf34A9B0B4AAB73F0c
   USER_DASHBOARD_IMPLEMENTATION 0x448f9194cEB1ce8d30B384c3Fd735425f591BC19
   REFERRAL_REGISTRY_IMPLEMENTATION 0x7e5c8589b9Ad1ba03B4557573E8be0e507a80c8D
   TRADING_MODE_CONTROLLER_IMPLEMENTATION 0x1c60e14378f8e8ea198B8Be7B9De10F5eA80E6A3
+
+
+  NEW_IMPLEMENTATION_ADDRESS=0x045948850897477014334c464CE97F81c102587C
+  
+  NEW_PRICE_ORACLE_IMPLEMENTATION 0xC21AF6d62D50b0e2Ef4437c1b4036aab1937c639
+  NEW_PRICE_ORACLE_PROXY 0xc97679A61D97630c1e2eF05CF8397534c3b501c6
+  NEW_MOB_ADDRESS 0x0137FB045711C7615f9c4F50A76A67E213c46D66
+  NEW_MOB_USDT_PAIR 0x3358bCF399b056f536E58111e90b40466d480B20
+  NEW_MOB_USDB_PAIR 0x47fbACdE0E69baF1f772CADC4656e6aD9ceFDDda
+
+  == Logs ==
+  NEW_INTERACTION_POOL_IMPLEMENTATION 0x0DE073104f4E2B5355407Ecf084E78CA19B69A76
+  NEW_CARD_MANAGER_IMPLEMENTATION 0x885CD66d776AA67F9B0cB26b7B7FD8801F7867A3
+  NEW_ORGANIZATION_BENEFIT_IMPLEMENTATION 0x7f0B4Ad83B7D9eB74be8d594ba5765db61ea8ccb
+  NEW_NODE_REWARD_POOL_IMPLEMENTATION 0x8589CAe3Af9e1c1aF0b0679251CD6669F6b809e5
+  NEW_REWARD_DISTRIBUTOR_IMPLEMENTATION 0x6b009568dee9417A6980C60A981Fd23cFD7983BD
+  NEW_TEAM_PERFORMANCE_IMPLEMENTATION 0x2E7C0C847a8B58c72ddfF56412ee81938479bED4
+  NEW_MINING_EARNINGS_SETTLEMENT_IMPLEMENTATION 0xb1E1ED0112f6F2f5cB4294c0f4277Dac1033b37f
+  NEW_MINING_SYSTEM_IMPLEMENTATION 0x82639ABEdC5051e1B9E522379C3fb1Eb36f0CB7D
+  NEW_CARD_COMPOSER_IMPLEMENTATION 0xcFb9ebb27F854AA0C0620A397aa2f83699bb80E3
+  NEW_TRADING_MODE_CONTROLLER_IMPLEMENTATION 0xe6c3A35D157d945e990C15bf5839AB255bE16663
+  NEW_TRADING_ROUTER_IMPLEMENTATION 0x50B39Ada3f4d3D0b39cBA0f0d2574B06267e5663
+  NEW_MOB_V2_GATEWAY_IMPLEMENTATION 0x62C746bd1eefEa6d1b47571087727234B42B308a
+  UPGRADED 0x3d6f3E5A35F1ee7c30F4a4850d4eFFCe4784B220 0x0DE073104f4E2B5355407Ecf084E78CA19B69A76
+  UPGRADED 0xe14118c12bC280A787B4deA039712482F8272CB9 0x885CD66d776AA67F9B0cB26b7B7FD8801F7867A3
+  UPGRADED 0xC7daAd57fa1f3CF405A56660797E390F6c9f8220 0x7f0B4Ad83B7D9eB74be8d594ba5765db61ea8ccb
+  UPGRADED 0x175BC0F0adD637bed754c62512f24E56FD417C45 0x8589CAe3Af9e1c1aF0b0679251CD6669F6b809e5
+  UPGRADED 0xbC5B63aBf8E9bC85340ca9347d5bd662B4f38E94 0x6b009568dee9417A6980C60A981Fd23cFD7983BD
+  UPGRADED 0xf01Bb9168663916295Ee290646bc7fdD542049Aa 0x2E7C0C847a8B58c72ddfF56412ee81938479bED4
+  UPGRADED 0x895D698b933e5C581CDdf42130F4339E7ceE1c72 0xb1E1ED0112f6F2f5cB4294c0f4277Dac1033b37f
+  UPGRADED 0xb98F51A34167C16B93156726F9FFF0884d7d518a 0x82639ABEdC5051e1B9E522379C3fb1Eb36f0CB7D
+  UPGRADED 0x0C48436f3Fbccf796771Fc851BA0f0Df8D33b977 0xcFb9ebb27F854AA0C0620A397aa2f83699bb80E3
+  UPGRADED 0xf7Cc5C83BE870331BC043BF9DEd6C395315E9543 0xe6c3A35D157d945e990C15bf5839AB255bE16663
+  UPGRADED 0x6CF31888f776C93dBA0d6913191e3c641C91312e 0x50B39Ada3f4d3D0b39cBA0f0d2574B06267e5663
+  UPGRADED 0x4B70e17c5Bd9Ba82cdC336Cf34A9B0B4AAB73F0c 0x62C746bd1eefEa6d1b47571087727234B42B308a
+  NEW_MOB_AIRDROP_IMPLEMENTATION 0x27741b109e5c330f019C2e279F16B4Df606F634F
+  NEW_MOB_AIRDROP_PROXY 0xdc5a0F638cB6F2C169a012F2ea47c561E562D48f
+  UPGRADE ACTIVATED 0xc97679A61D97630c1e2eF05CF8397534c3b501c6
 ```
 
 ## 3. 枚举
@@ -108,8 +147,8 @@ enum SwitchReason {
 
 | 操作 | 资产 | spender / NFT operator |
 | --- | --- | --- |
-| 购买矿机卡、节点卡 | MÖB、NCN、USDT | CardManager代理 |
-| 激活矿机卡、续费 | MiningCard、USDT | MiningSystem代理 |
+| 购买矿机卡、节点卡 | 新MÖB、NCN、USDT或USDB | CardManager代理 |
+| 激活矿机卡、续费 | MiningCard、USDT或USDB | MiningSystem代理 |
 | 质押/升级加速 | MÖB | MiningSystem代理 |
 | 合成钱包补差 | MÖB | CardComposer代理 |
 | 质押组织卡 | OrganizationCard | OrganizationBenefit代理 |
@@ -135,21 +174,22 @@ function register(address inviter) external;
 function buyMiningCard(
     MiningCardType cardType,
     MiningPaymentMethod method,
+    address stablecoin,
     uint256 maxMob,
     uint256 maxNcn
 ) external returns (uint256 tokenId);
 
 // 购买创世、联创或社区节点卡；基金会节点不可购买。
 // maxMob是用户接受的最大MÖB支付量，返回节点NFT tokenId。
-function buyNodeCard(NodeType nodeType, uint256 maxMob) external returns (uint256 tokenId);
+function buyNodeCard(NodeType nodeType, address stablecoin, uint256 maxMob) external returns (uint256 tokenId);
 
 // 永久质押矿机NFT、支付首期铸币费并创建仓位。
 // 返回positionId；后续静态收益、加速、续费、提现和合成都使用该编号。
-function activateMiningCard(uint256 tokenId) external returns (uint256 positionId);
+function activateMiningCard(uint256 tokenId, address stablecoin) external returns (uint256 positionId);
 
 // 为指定仓位续缴一个30天铸币费周期。
 // 豁免地址的owner导入虚拟卡仍需调用，但支付0 USDT且不记录铸币费相关奖励；真实NFT卡不免费。
-function payMintFee(uint256 positionId) external;
+function payMintFee(uint256 positionId, address stablecoin) external;
 
 // 首次为指定工作仓位质押MÖB加速本金，按当前Pair价判断低档或高档。
 function stakeAcceleration(uint256 positionId, uint256 mobAmount) external;
@@ -219,7 +259,7 @@ function executeDailyLiquidity()
     external
     returns (uint256 usdtAmount, uint256 mobAmount, uint256 liquidity);
 
-// 无权限每日回购销毁；Pair和交互池模式均可执行，合约内检查独立24小时间隔和固定2倍池/Pair条件。
+// 无权限每日回购销毁；仅操作前处于Pair模式时可执行，合约内检查独立24小时间隔和固定2倍池/Pair条件。
 function executeDailyBuyback() external;
 
 // 无权限同步最多100条已到期V3/V4资格，返回本次处理数量。
@@ -510,6 +550,7 @@ function previewBuyMiningCard(MiningCardType cardType, MiningPaymentMethod metho
 function buyMiningCard(
     MiningCardType cardType,
     MiningPaymentMethod method,
+    address stablecoin,
     uint256 maxMob,
     uint256 maxNcn
 ) external returns (uint256 tokenId);
@@ -522,8 +563,18 @@ function previewBuyNodeCard(NodeType nodeType)
 
 // 购买创世、联创或社区节点卡；基金会节点回滚。
 // maxMob是MÖB支付上限，返回新NFT tokenId。
-function buyNodeCard(NodeType nodeType, uint256 maxMob)
+function buyNodeCard(NodeType nodeType, address stablecoin, uint256 maxMob)
     external returns (uint256 tokenId);
+
+// 合约更新：购买矿机卡或节点卡使用USDT/USDB付款成功后触发；
+// token记录用户本次实际支付的稳定币地址，purpose记录付款业务类型。
+event StablecoinPayment(
+    address indexed payer,
+    address indexed token,
+    address indexed recipient,
+    uint256 amount,
+    bytes32 purpose
+);
 
 // 返回矿机面值，单位为USDT最小单位。
 function miningFaceValue(MiningCardType cardType) external view returns (uint256);
@@ -654,8 +705,8 @@ struct MobSellPreview {
 struct TradingModeStatus {
     bool pairMode;                         // 当前是否为Pair模式
     uint8 activeReason;                    // 当前Pair模式触发原因SwitchReason
-    uint256 poolUsdtBalance;               // 当前交互池USDT余额
-    uint256 pairUsdtBalance;               // 当前MÖB/USDT Pair的USDT余额
+    uint256 poolUsdtBalance;               // 历史字段名；升级后为交互池USDT+USDB统一U余额
+    uint256 pairUsdtBalance;               // 历史字段名；升级后为活动Pair对应稳定币储备
     uint256 poolToPairRatioBps;             // 当前池余额/Pair余额比；10000=1倍
     uint64 dailyWindowStartedAt;            // 当前24小时流量窗口起点
     uint256 dailyInitialPoolBalance;        // 24小时窗口起点交互池余额
@@ -736,9 +787,20 @@ function buyNcn(uint256 usdtAmount) external returns (uint256 ncnReceived);
 // 卖出NCN，返回实际收到的USDT；累计卖出USDT增加。
 function sellNcn(uint256 ncnAmount) external returns (uint256 usdtReceived);
 
-// 卖出MÖB，返回实际收到USDT。
+// 合约更新：卖出MÖB，返回实际收到的统一U金额。
 // 所有资格、手续费、销毁、奖励和模式检查在同一交易内原子执行。
 function sellMob(uint256 mobAmount) external returns (uint256 receivedUsdt);
+
+// 合约更新：MÖB卖出成功后触发；payoutToken记录本次实际结算的USDT或USDB地址。
+event MobSold(
+    address indexed seller,
+    bool indexed pairMode,
+    address indexed payoutToken,
+    uint256 mobAmount,
+    uint256 grossUsdt,
+    uint256 feeUsdt,
+    uint256 receivedUsdt
+);
 
 // 完整预览MÖB卖出。覆盖以最近一次Pair切换价格为基准、回切交互池后仍连续适用的20%-70%手续费、豁免地址20%封顶、保护额度分段和三项前置资格。
 // 预览不锁价，实际交易可能因Pair储备或状态变化略有差异。
@@ -791,11 +853,22 @@ function historicalReceivedUsdt(address account) external view returns (uint256)
 前端通常通过Gateway写、Dashboard读；以下直接接口用于运维、审计和必要的底层调用。
 
 ```solidity
-// 直接激活矿机卡，返回positionId。
-function activate(uint256 tokenId) external returns (uint256 positionId);
+// 合约更新：直接激活矿机卡，stablecoin必须为PriceOracle支持的USDT或USDB，返回positionId。
+function activate(uint256 tokenId, address stablecoin)
+    external returns (uint256 positionId);
 
 // 直接续缴指定仓位铸币费。豁免地址的owner导入虚拟卡支付0 USDT并增加30天；真实NFT卡正常收费。
-function payMintFee(uint256 positionId) external;
+function payMintFee(uint256 positionId, address stablecoin) external;
+
+// 合约更新：矿机卡激活或续费成功后触发；stablecoin记录实际支付的USDT或USDB地址。
+event MintFeePaid(
+    address indexed account,
+    uint256 indexed positionId,
+    address indexed stablecoin,
+    uint256 poolAmount,
+    uint256 foundationAmount,
+    uint64 activeUntil
+);
 
 // 直接质押、升级和赎回加速本金。
 function stakeAcceleration(uint256 positionId, uint256 mobAmount) external;
@@ -1090,15 +1163,40 @@ function operator() external view returns (address);
 ### InteractionPool
 
 ```solidity
-// 无权限每日添加流动性，内部检查独立24小时间隔和固定2倍池/Pair条件。
-// 成功后自动检查交易模式。
+// 无权限每日添加流动性；目标为USDT+USDB合计余额的1%，只使用活动Pair稳定币。
+// 活动币不足或合计池余额未严格超过活动Pair稳定币余额2倍时回滚。
 function executeDailyLiquidity()
     external
     returns (uint256 usdtAmount, uint256 mobAmount, uint256 liquidity);
 
-// 无权限每日回购销毁，Pair和交互池模式均可执行，内部检查独立24小时间隔和固定2倍池/Pair条件。
-// 成功后自动检查交易模式。
+// 无权限每日回购销毁；目标为双稳定币合计余额的1/1000，只使用活动Pair稳定币。
+// 仅操作前处于Pair模式时可执行，活动币不足时回滚。
 function executeDailyBuyback() external;
+
+// 授权业务支付当前新MÖB；U付款优先整笔USDT，USDT不足时整笔USDB，禁止拆分。
+function payMob(address recipient, uint256 amount) external;
+function payU(address recipient, uint256 amount) external returns (address token);
+
+// TradingRouter专用：卖家、基金会和保险仓在同一稳定币中原子结算；仅卖家净额计入原卖出流出统计。
+function settleSale(
+    address seller,
+    uint256 sellerAmount,
+    address foundation,
+    uint256 foundationAmount,
+    address insurance,
+    uint256 insuranceAmount
+) external returns (address token);
+
+// 合约更新：交互池使用USDT或USDB完成业务付款后触发，token记录实际支付币种。
+event StablecoinPaid(
+    address indexed business,
+    address indexed token,
+    address indexed recipient,
+    uint256 amount
+);
+
+// 合约更新：owner为交互池绑定本次升级的全局PriceOracle时触发。
+event UpgradePriceOracleConfigured(address indexed oracle);
 
 // 当前累计业务USDT流入和MÖB卖出USDT流出，均为历史累计值。
 function cumulativeUsdtInflow() external view returns (uint256);
@@ -1150,6 +1248,9 @@ function configureDependencies(
     address tradingRouter_,
     address pair_
 ) external;
+
+// 本次升级由owner调用一次，只在原存储布局末尾绑定新全局Oracle。
+function configureUpgradePriceOracle(address oracle_) external;
 ```
 
 ---
@@ -1310,20 +1411,19 @@ function eligibilityOf(address account)
 
 ### PriceOracle
 
-`quoteMobToUsdt`/`quoteUsdtToMob`使用Uniswap V2标准输出公式，包含0.3%手续费和输入数量造成的价格影响，供真实swap及MÖB卖出路径使用。
-`quoteMobToUsdtSpot`/`quoteUsdtToMobSpot`只按当前Pair储备比换算，不包含手续费和价格冲击，供内部估值、非真实swap兑换及添加流动性配比使用。
+> 合约更新：新`UpgradePriceOracle`是独立UUPS代理和唯一全局活动Pair状态源。激活前返回旧MÖB、旧MÖB/USDT Pair和旧报价；最终激活后，MÖB/U报价全部读取operator选择的固定新MÖB/USDT或新MÖB/USDB Pair。NCN报价仍固定NCN/USDT。
 
 ```solidity
-// MÖB数量换算为USDT计价值。
+// MÖB数量换算为统一U计价值。
 function quoteMobToUsdt(uint256 mobAmount) external view returns (uint256 usdtAmount);
 
 // USDT计价值换算为MÖB数量。
 function quoteUsdtToMob(uint256 usdtAmount) external view returns (uint256 mobAmount);
 
-// 仅按当前MÖB/USDT Pair储备比计算MÖB对应USDT，不包含0.3%手续费和价格冲击。
+// 合约更新：仅按当前活动MÖB/U Pair储备比计算MÖB对应统一U价值，不包含0.3%手续费和价格冲击。
 function quoteMobToUsdtSpot(uint256 mobAmount) external view returns (uint256 usdtAmount);
 
-// 仅按当前MÖB/USDT Pair储备比计算USDT对应MÖB，不包含0.3%手续费和价格冲击。
+// 合约更新：仅按当前活动MÖB/U Pair储备比计算统一U价值对应MÖB，不包含0.3%手续费和价格冲击。
 function quoteUsdtToMobSpot(uint256 usdtAmount) external view returns (uint256 mobAmount);
 
 // NCN数量换算为USDT计价值。
@@ -1332,8 +1432,49 @@ function quoteNcnToUsdt(uint256 ncnAmount) external view returns (uint256 usdtAm
 // USDT计价值换算为NCN数量。
 function quoteUsdtToNcn(uint256 usdtAmount) external view returns (uint256 ncnAmount);
 
-// owner设置经过代币校验的Pair地址。
-function setMobPair(address pair) external;
+// 当前资产、活动Pair和稳定币读取。
+function mob() external view returns (address);
+function usdt() external view returns (address);
+function usdb() external view returns (address);
+function activePair() external view returns (address);
+function activeStable() external view returns (address);
+function upgradeActivated() external view returns (bool);
+function isSupportedStable(address token) external view returns (bool);
+
+// 合约更新：仅owner在最终激活前一次性登记新MÖB和两个固定Pair；三个地址都需通过合约及代币组成校验。
+function configureUpgradeAssets(
+    address newMob_,
+    address mobUsdtPair_,
+    address mobUsdbPair_
+) external;
+
+// 合约更新：仅当前operator可在固定的新MÖB/USDT与新MÖB/USDB Pair之间切换。
+// 合约校验Pair地址、token0/token1和两侧储备；任一校验失败则整笔回滚，不自动回退备用Pair。
+// 切换成功后，报价、Pair模式卖出、每日LP、每日回购及Pair余额判断立即使用新活动Pair；
+// 交易模式、切换原因、时间窗口、累计流量及其他历史状态不重置。
+function setActivePair(address pair) external;
+
+// 合约更新：仅owner可设置非零operator；owner不能直接代替operator调用setActivePair。
+function setOperator(address operator_) external;
+
+// 合约更新：最终升级脚本只在全部业务代理升级完成后调用一次激活。
+function activateUpgrade() external;
+
+// 合约更新：管理员配置及活动Pair变更事件；前端和运维应以事件中的实际地址为准。
+event OperatorUpdated(address indexed operator);
+event UpgradeAssetsConfigured(
+    address indexed mob,
+    address indexed mobUsdtPair,
+    address indexed mobUsdbPair
+);
+event ActivePairUpdated(address indexed pair, address indexed stablecoin);
+event UpgradeActivated(
+    address indexed mob,
+    address indexed pair,
+    address indexed stablecoin
+);
+
+// NCN仍由owner设置经过代币校验的NCN/USDT Pair。
 function setNcnPair(address pair) external;
 ```
 
@@ -1362,13 +1503,14 @@ function PAIR_BURN_INTERVAL() external view returns (uint256);
 // TradingRouter专用：成功卖出时销毁对应Pair余额；普通用户不能调用。
 function burnSoldPairBalance(uint256 soldAmount) external;
 
-// owner管理白名单、Pair和卖出销毁调用者。
+// owner管理系统白名单和一次性卖出销毁调用者；两个固定受限Pair不能替换或解除限制。
 function setAllowlisted(address account, bool allowed) external;
-function setUniswapPair(address pair) external;
 function setSaleBurner(address burner) external;
 
-// 固定初始接收数量为1亿MÖB，原始单位。
-function INITIAL_RECIPIENT_AMOUNT() external view returns (uint256);
+// 100亿总供应量全部铸给升级配置中的指定EOA；两个Pair地址部署后永久固定。
+function SUPPLY() external view returns (uint256);
+function mobUsdtPair() external view returns (address);
+function mobUsdbPair() external view returns (address);
 ```
 
 ---
