@@ -5,7 +5,7 @@
 ## 调用约定
 
 - 普通用户的写操作统一调用 `OB_GATEWAY_ADDRESS`（`ObV2Gateway`）。Gateway 会把用户地址附加到内部调用末尾，业务合约通过 `trustedGateway` 识别真实用户。
-- 写入 ERC20 前，先对实际扣款合约完成 `approve`。购买卡牌需要给 `CardManager` 授权 USDT/OB；激活和续费需要给 `MiningSystem` 授权 USDT；提现、领取奖励不需要用户授权。
+- 写入 ERC20 前，先对实际扣款合约完成 `approve`。购买卡牌需要给 `CardManager` 授权 USDT/OB；激活和续费需要给 `MiningSystem` 授权 USDT；买卖考核代币需要给 `TradingRouter` 授权对应的 USDT 或考核代币；提现、领取奖励不需要用户授权。
 - 所有交易都必须等待链上确认，并以事件或状态查询作为最终结果；不要仅依赖交易发送端返回值。
 - 读操作可以直接调用业务合约的 `view` 方法，也可以优先调用 `USER_DASHBOARD_ADDRESS` 的聚合查询。
 - `U50`、`U130`、节点卡只能由 Operator 铸造，用户不能购买；节点 NFT 质押后永久锁定，达到 5 倍收益上限后出局但不能取回 NFT。
@@ -76,12 +76,25 @@
 | `stakeNodeCard(tokenId)` | 节点卡 ID | NFT 必须属于调用者；质押后永久锁定 |
 | `claimNodeReward()` | 无 | 领取节点 OB/USDT 奖励 |
 | `claimDynamicReward()` | 无 | 领取动态 OB/USDT 奖励 |
-| `buyAssessmentToken(usdtAmount)` | USDT 数量 | 已配置考核代币时使用；先授权 USDT |
-| `sellAssessmentToken(tokenAmount)` | 考核代币数量 | 已配置考核代币时使用；先授权考核代币 |
+| `claimOperatorReward()` | 无 | Operator 领取累计的购卡 USDT 奖励 |
+| `buyAssessmentToken(usdtAmount,minimumReceived,deadline)` | USDT 数量、最少收到的考核代币数量、Unix 截止时间 | 已配置考核代币时使用；先向 `TradingRouter` 授权 USDT；低于最小到账量或过期会回退 |
+| `sellAssessmentToken(tokenAmount,minimumReceived,deadline)` | 考核代币数量、最少收到的 USDT 数量、Unix 截止时间 | 已配置考核代币时使用；先向 `TradingRouter` 授权考核代币；低于最小到账量或过期会回退 |
 | `sellOb(obAmount)` | OB 数量 | 先授权 OB；普通地址需满足考核、累计可卖额度、24 小时额度和资格队列同步 |
 | `refreshMyTeamLevel()` | 无 | 刷新调用者团队等级 |
 
 卖出 OB 时默认 90% OB 销毁、10%转入 `OB_SALE_RECIPIENT`；手续费最高 40%。卖出额度按工作卡额度之和建立滚动 24 小时窗口。豁免地址跳过考核、卖出额度和提现限制。
+
+### 考核代币交易保护参数
+
+考核代币交易由 `TradingRouter` 直接调用 PancakeSwap Router。Gateway 接收的 `minimumReceived` 会原样传递给 `TradingRouter`，并最终作为 PancakeSwap 的 `amountOutMin`：
+
+- 买入时，`usdtAmount` 使用 USDT 最小单位，`minimumReceived` 使用考核代币最小单位。
+- 卖出时，`tokenAmount` 使用考核代币最小单位，`minimumReceived` 使用 USDT 最小单位。
+- `deadline` 是 Unix 秒级时间戳。执行时 `block.timestamp > deadline` 会回退；调用方应使用较短有效期，例如当前时间后 5 至 10 分钟。
+- PancakeSwap 交换完成后，`TradingRouter` 还会根据用户余额增量再次校验实际到账量；实际到账低于 `minimumReceived` 时整笔交易回退，考核累计数据不会增加。
+- 当前接口允许 `minimumReceived` 为 `0`。传 `0` 表示调用方不设置有效的最低到账保护，此时合约只要求实际到账量不为零。正式调用应根据 PancakeSwap 报价和用户选择的滑点比例计算非零下限。
+
+例如，PancakeSwap 预计 `100 USDT` 可买到 `50` 个考核代币，用户允许最大 2% 滑点，则应将 `minimumReceived` 设置为 `49` 个考核代币对应的最小单位，并设置短时 `deadline`。
 
 ## Keeper/任何地址可调用
 
@@ -94,14 +107,14 @@
 
 ## Operator 操作接口
 
-Operator 地址由 Owner 配置，前端 Operator 控制台应直接调用对应合约（也可使用 Gateway 的允许目标转发，但管理页面建议显示实际目标合约）。
+Operator 地址由 Owner 配置。Gateway 不提供任意 calldata 转发；用户侧只使用上表中的强类型入口，管理操作直接调用对应业务合约。
 
 ### 卡牌与奖励
 
 - `CardManager.operatorMintMining(recipient,cardType)` / `operatorMintMiningBatch(...)`：铸造矿机卡，包括仅 Operator 可铸造的 U50/U130。
 - `CardManager.operatorMintOrganization(recipient,cardType)` / `operatorMintOrganizationBatch(...)`：铸造组织卡。
 - `CardManager.operatorMintNode(recipient,nodeType)` / `operatorMintNodeBatch(...)`：铸造节点卡并受节点供应上限约束。
-- `CardManager.claimOperatorReward()`：提取当前调用地址累计的 100% USDT 购买奖励。
+- `ObV2Gateway.claimOperatorReward()`：通过强类型 Gateway 入口提取当前调用地址累计的 100% USDT 购买奖励。
 
 ### 业务参数
 
@@ -123,7 +136,7 @@ Operator 地址由 Owner 配置，前端 Operator 控制台应直接调用对应
 
 ## Owner 管理接口
 
-Owner 负责一次性初始化和高权限变更：`transferOwnership`、UUPS `upgradeToAndCall`、各合约依赖配置、Business authorization、手续费钱包、交易 Pair/Router、NFT transfer whitelist、OB sale recipient、提现豁免地址和 Gateway target。部署脚本会在交付前完成一次性配置；变更后必须重新读取关键状态并记录交易哈希。
+Owner 负责一次性初始化和高权限变更：`transferOwnership`、UUPS `upgradeToAndCall`、各合约依赖配置、Business authorization、手续费钱包、交易 Pair/Router、NFT transfer whitelist、OB sale recipient 和提现豁免地址。部署脚本会在交付前完成一次性配置；变更后必须重新读取关键状态并记录交易哈希。
 
 ## 事件监听
 
@@ -131,7 +144,7 @@ Owner 负责一次性初始化和高权限变更：`transferOwnership`、UUPS `u
 
 ## 错误处理
 
-前端不要把所有 revert 统一显示为“失败”。常见错误包括：`PaymentExceedsMaximum`（报价超过用户上限）、`ReferralRequired`（未绑定邀请关系）、`LowerTierActivationForbidden`（低档卡顺序错误）、`AssessmentQualificationInsufficient`（交易考核不足）、`ObSellAllowanceExceeded`（累计产出可卖额度不足）、`DailySellLimitExceeded`（滚动 24 小时额度不足）、`EligibilityQueueUnsynchronized`（需要先同步资格队列）、`KeeperTooEarly`（运营窗口尚未到期）和 `NothingToClaim`（无可领取余额）。
+前端不要把所有 revert 统一显示为“失败”。常见错误包括：`PaymentExceedsMaximum`（报价超过用户上限）、`ReferralRequired`（未绑定邀请关系）、`LowerTierActivationForbidden`（低档卡顺序错误）、`TransactionExpired(deadline)`（考核交易超过截止时间）、`InsufficientOutput(received,minimum)`（考核交易实际到账低于最低要求）、`AssessmentQualificationInsufficient`（交易考核不足）、`ObSellAllowanceExceeded`（累计产出可卖额度不足）、`DailySellLimitExceeded`（滚动 24 小时额度不足）、`EligibilityQueueUnsynchronized`（需要先同步资格队列）、`KeeperTooEarly`（运营窗口尚未到期）和 `NothingToClaim`（无可领取余额）。
 
 ## 部署与安全检查
 
@@ -139,44 +152,34 @@ Owner 负责一次性初始化和高权限变更：`transferOwnership`、UUPS `u
 
 `PriceOracle` 和 `UserDashboard` 与其余可升级业务模块一样通过 UUPS `ERC1967Proxy` 部署。前端、运维脚本和权限操作必须使用部署日志中的 `*_PROXY_ADDRESS`；对应的 `*_IMPLEMENTATION_ADDRESS` 仅用于源码验证、代理实现核对和后续升级管理。OB、三个 NFT 与 OB/USDT Pair 仍为直接部署地址。
 
+部署脚本会显式将 `OB_INITIAL_RECIPIENT`、InteractionPool 和 TradingRouter 加入 OB Pair 交易白名单，并验证 Operator、Root Referral、Foundation、Insurance 与 Sale Recipient 均已写入对应 Proxy 状态。未在白名单中的普通地址不能直接与 OB/USDT Pair 转账。
 
-| 合约 | Proxy 地址（业务使用） | Implementation 地址 |
+## 部署结果
+| 合约 | Proxy 地址 | Implementation 地址 |
 |---|---|---|
-| ObV2Gateway | `0x08dC93F7c7bcC0801a357b693E3fFC2008FC65cA` | `0x5879C23e8537Ac78787a9B9B26a8C023Ca58EC8E` |
-| InteractionPool | `0x75dbFb9b26b67c290C985b00F2A16CF55045dC13` | `0x8Af631bBC5E5cA22e58207adBBB059008E4Ba3ce` |
-| ReferralRegistry | `0x7DD7c427fe82B124A5A6d2406Fd5C540334dec95` | `0x7B3Bf2D631fCD24e3FF8c5230992D408FB7B1660` |
-| CardManager | `0xC4cA32bE85fA64AAe1F9A1732bF194949f185237` | `0x8454e9d31BbBCA1B896be74933aC07E8dADECdCF` |
-| RewardDistributor | `0x3Fe92806676e0926D875adFA782a5AE5EFC28518` | `0xc6558481d0FD27d860d79c9b4aCE05A0285D81f2` |
-| NodeRewardPool | `0x8469711CDca709b18aD7B682E5246dd16E12fd1B` | `0x0033a96F73496B245d8d58eC940C94d78c348b18` |
-| OrganizationBenefit | `0x3f3e81082fcc75A8753a50A4C2a7Bb8045B93FC1` | `0x04f9F76f393E1a6b80762201ACD612b205295E86` |
-| TeamPerformance | `0xf9c6E9AF82596cC1762E3e91b6aD34135DfAeE38` | `0xC989fE6FeA84d3A9F94eC2D7a74a8d05771dD2e4` |
-| TeamEligibilityManager | `0x91F29Ee1C6F1555e12d58523a8cF17Db796D0c4e` | `0x12384dE3176f95DF1D880C6Fe974841c61219fBB` |
-| MiningEarningsLedger | `0xc3Ba7421CB888a2d96F8eb1436784BA9E7BD79B4` | `0xf0eA807dAC3E7302D73b27ef433344aE534eb88e` |
-| MiningEarningsSettlement | `0x2eFA1f8768D2A7d4D98C69Ea0F19525a59B3B690` | `0x358Ab90d570340D8917516C23D7ed2BC2Ac1e668` |
-| MiningSystem | `0xc5eFfA879604810A146E5bFA123a01Cc22a261d7` | `0xF260B2499D06D6e8963B804EBE3D4EA3F6C73f43` |
-| TradingModeController | `0x06C7EB424Fbab5DB3221e6AE695aCbC1B1D61cc7` | `0x54bF91Bf365E760DA670a7639a4e16C75D5B4081` |
-| TradingRouter | `0x50D3954147851175E2BDAbCDe2F9fD8d3C98B996` | `0x9ABaCfb94243fcf6f040405054FF8d2F0663F88b` |
-| CardComposer | `0x216B953d2915d69BB8290E5cc4A6Cd88B7852a1c` | `0x666dEcFF638a922D945a7AFD03F2Ed142b3b52aC` |
-| PriceOracle | `0x7133E2437D9a50bF63e84191c512140d734f7d34` | `0x9fFcD7f37F4D481A499BaBD2EF5c266290b86988` |
-| UserDashboard | `0xEa12cdFbCe76c0580019DDf281718Aa82AC1dE67` | `0xD8D74e9e19Ebc03aAd948d0716F0FC856baB7127` |
+| OB Gateway | `0x8e7377601343A2a6cfFDA444682F61FE794341C1` | `0x329C6A98dadffF7D555b060Bff865c645f93311d` |
+| Interaction Pool | `0x0886f69A90E37DF485548417a5617f4c4b850cbB` | `0xB1f5FdC677B0E598D938e9eD96A9Feaff2d6EE7a` |
+| Referral Registry | `0xb157DF2162b3e0727baA860068A9A06Ac7B84ae2` | `0x94dd18eB91FA36ee81D278d7AeAbF0e791169024` |
+| Card Manager | `0x0661B9388d559730D65f39A4E0C64B774ca618f2` | `0x22eA59eFeDb03f323FD3d3362e73BD4937c039Fe` |
+| Reward Distributor | `0x02e1b131AAe4Fc3fa27213Ed06c7cE9a773Ff519` | `0x5f477b6FB54187A8cCBFA554dbD7988FAe992300` |
+| Node Reward Pool | `0x8521771240262b1b078D59a7E0AaE6Db05802160` | `0xd493150cb4DC7a7ca53c7AC6A027F42c13889aE0` |
+| Organization Benefit | `0x26c8cd9fD301DD33487096608c2e1605d3Ee7bf6` | `0x99329eb9b0B12f02478299C419D4f4fD7496518f` |
+| Team Performance | `0x26fD88cd0e54058632a625682c26ea8A8a1EeE02` | `0x8e1AC6242750Dab7734604216EA0439bdB951B0D` |
+| Team Eligibility Manager | `0xc4A477d173414680ECDC5ce1C7d3092C9773A4e2` | `0xC361d87733163389bdBABe415d5F5eAD696A5E05` |
+| Mining Earnings Ledger | `0x90554fc1DcFdc6D934E2241F92F9dBD2a1D3eB3C` | `0x398C1ec4ff9De1B225425795D1bBD4AD881866de` |
+| Mining Earnings Settlement | `0xB52ea2257dCD1948C0aCd9aC81877eFE301BeeE3` | `0xeec970E4797F1a670bd32dC2dAa242Cb4019348A` |
+| Mining System | `0x6E6f02982A1850fd3A86Fb04F9F475086B1757b1` | `0x6Dbd42866a3c6a6206037705eB2b4870f45D5Cf9` |
+| Trading Mode Controller | `0xC1999599f7373A138b1F12F76e442Ce398d22cC8` | `0xD8259ABC45B07f7D195dFf6A0eaE358D1F0AB7EE` |
+| Trading Router | `0xf432661823bA7d80ce2d3406666C1b221c2D4968` | `0x44D8302cC0613c258271f54D879E010D75C97D20` |
+| Card Composer | `0x649401AECE3e547b7A4e0FfdE9D9dE97Ad9677D8` | `0xa0baffff466de4e26492b9F2772C3faf4Ef9BCc1` |
+| Price Oracle | `0x995c135864a9ff42A52bD58deeA91a6d5d09b5b4` | `0x6C79a30C6a62BeE691fcd926008Bea20cB7c54f5` |
+| User Dashboard | `0xd30A57B666813004634BE120735C567B85C31f0F` | `0x4C136ac1988eBb6E5D234b9F2D907f9E1c41BbB2` |
 
-
+### 资产合约
 | 合约 | 地址 |
 |---|---|
-| OB Token | `0x6317415af9ed3dB9EC24a1d79ae210a8fa50fC49` |
-| OB/USDT Pair | `0x2D320d491555E8d4f205bC7ae7FC824eB7d01d1e` |
-| MiningCard | `0xF0cA9d9062a36c974Af9556c4ba086927b3E4734` |
-| OrganizationCard | `0x0B22E44A62b8C3D7eFCD2014e2474F00D93B10ee` |
-| NodeCard | `0x7465202Cb6B705414A0FFF62838218e14B1D0c18` |
-
-
-## 前端主要入口
-| 用途 | 地址 |
-|---|---|
-| 聚合查询 UserDashboard | `0xEa12cdFbCe76c0580019DDf281718Aa82AC1dE67` |
-| 网关 ObV2Gateway | `0x08dC93F7c7bcC0801a357b693E3fFC2008FC65cA` |
-| 交易 TradingRouter | `0x50D3954147851175E2BDAbCDe2F9fD8d3C98B996` |
-| 挖矿 MiningSystem | `0xc5eFfA879604810A146E5bFA123a01Cc22a261d7` |
-| 价格 PriceOracle | `0x7133E2437D9a50bF63e84191c512140d734f7d34` |
-| OB Token | `0x6317415af9ed3dB9EC24a1d79ae210a8fa50fC49` |
-| OB/USDT Pair | `0x2D320d491555E8d4f205bC7ae7FC824eB7d01d1e` |
+| OB Token | `0x1237679550FE7AD121690136fC7793545BF2f5D1` |
+| OB/USDT Pair | `0xeecD9527A2c34ef03e79416733408D2108386121` |
+| Mining Card | `0xDbf3669B96Af981E06Ce799F15055D43219BF311` |
+| Organization Card | `0x070FAE43b74A68f0AA9E532c55d0c08Bbc98322C` |
+| Node Card | `0x765097df6962f259dAbAD8716a8C3aE4700025BD` |
