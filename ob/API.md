@@ -25,7 +25,7 @@
 | `5` | `U3000` | 3,000 | 首张高档按规则 | 33 | 600 |
 | `6` | `U10000` | 10,000 | 首张高档按规则 | 90 | 3,000 |
 
-卡牌铸币费（每 30 天）依次为：`U50=(10,3)`、`U100=(20,5)`、`U130=(30,3)`、`U300=(60,10)`、`U1000=(200,30)`、`U3000=(300,50)`、`U10000=(700,100)`；元组单位为 `(InteractionPool USDT, Foundation USDT)`。
+卡牌铸币费（每 30 天）依次为：`U50=(10,3)`、`U100=(20,5)`、`U130=(30,5)`、`U300=(60,10)`、`U1000=(200,30)`、`U3000=(300,50)`、`U10000=(700,100)`；元组单位为 `(InteractionPool USDT, Foundation USDT)`。
 
 ### `MiningPaymentMethod`
 
@@ -44,7 +44,9 @@
 |---|---|---|---|
 | `overview(address account)` | 用户地址 | `Overview` | 工作卡数、已出局卡数、工作面值、24 小时卖出额度、激活时间、最大激活时间、动态/组织/节点待领取奖励 |
 | `positions(address account,uint256 offset,uint256 limit)` | 地址、分页偏移、数量（1-100） | `MiningSystem.Position[]` | 查询挖矿仓位；超出总数返回空数组 |
-| `earningsStatus(uint256 positionId)` | 仓位 ID | `EarningsStatus` | 查询已产出、已释放、未释放和已消费收益 |
+| `earningsStatus(uint256 positionId)` | 仓位 ID | `EarningsStatus` | 查询已产出、已释放、当前可提现和已消费收益；不返回立即提现额度 |
+| `nodePositions(address account,uint256 offset,uint256 limit)` | 地址、分页偏移、数量（1-100） | `NodePositionDetail[]` | 查询 NodeCard 的 Token ID、类型、质押时间和所属聚合代次 |
+| `nodeRewardStatuses(address account)` | 用户地址 | `NodeRewardStatus[4]` | 查询四种 NodeType 当前聚合代次、有效份额、收益、上限和同步出局条件 |
 | `assessmentStatus(address account)` | 用户地址 | `TradingRouter.AssessmentStatus` | 查询交易考核累计买入、卖出、要求、缺口和资格 |
 
 ### 常用业务只读接口
@@ -66,15 +68,13 @@
 |---|---|---|
 | `register(address inviter)` | 邀请人地址 | 首次注册；邀请人必须已注册或为 root |
 | `buyMiningCard(cardType,method,maxOb)` | 卡牌类型、支付方式、OB 最大扣款 | 先授权 USDT；50/130 不可购买；`maxOb` 用于防止报价滑点 |
-| `activateMiningCard(tokenId,stablecoin)` | NFT ID、USDT 地址 | 先授权 USDT；必须已注册；低档卡按顺序激活 |
+| `activateMiningCard(tokenId,stablecoin)` | NFT ID、USDT 地址 | 先授权 USDT；必须已注册；U300 及以下只能由小到大且各一次，激活 U1000 及以上后不得再激活 U300 及以下 |
 | `payMintFee(positionId,stablecoin)` | 仓位 ID、USDT 地址 | 续费每 30 天一次；先授权 USDT；创世仓位费用为 0 |
 | `withdrawReleased(positionId)` | 仓位 ID | 只提取按释放周期已释放部分，手续费为 0 |
-| `withdrawImmediate(positionId)` | 仓位 ID | 提取当前可产出部分；普通地址按 15% 即时提现费，豁免地址为 0 |
-| `composeMiningCard(positionId,cardType,maxWalletOb)` | 仓位、目标卡、钱包 OB 上限 | 使用收益和钱包 OB 合成；目标卡必须可合成 |
 | `stakeOrganizationCard(tokenId)` | 组织卡 ID | NFT 必须属于调用者；质押后可获得组织奖励 |
 | `claimOrganizationReward()` | 无 | 领取组织 USDT 奖励 |
 | `stakeNodeCard(tokenId)` | 节点卡 ID | NFT 必须属于调用者；质押后永久锁定 |
-| `claimNodeReward()` | 无 | 领取节点 OB/USDT 奖励 |
+| `claimNodeReward()` | 无 | 领取节点 OB/USDT 奖励；领取时自动结算四种 NodeType，达到上限的聚合节点组会同步出局并移除有效份额 |
 | `claimDynamicReward()` | 无 | 领取动态 OB/USDT 奖励 |
 | `claimOperatorReward()` | 无 | Operator 领取累计的购卡 USDT 奖励 |
 | `buyAssessmentToken(usdtAmount,minimumReceived,deadline)` | USDT 数量、最少收到的考核代币数量、Unix 截止时间 | 已配置考核代币时使用；先向 `TradingRouter` 授权 USDT；低于最小到账量或过期会回退 |
@@ -101,6 +101,7 @@
 以下方法不要求 Operator 身份，但由前端或定时任务按返回错误处理：
 
 - `syncExpiredEligibility()`：清理到期团队资格队列。
+- `NodeRewardPool.syncNodeGroup(account,nodeType)`：可选的 Keeper 维护方法，用于同步长期未领取但已达到上限的聚合节点组。用户调用 `claimNodeReward()` 时会自动执行相同检查，前端不应提供或要求用户手动同步。该方法不会领取、转移或清空用户的待领取奖励。
 - `executeDailyLiquidity()`：执行每日流动性操作；独立 24 小时窗口、池/Pair 余额条件和滑点条件必须满足。
 - `executeDailyBuyback()`：Pair 模式下执行每日回购；不满足 Pair 模式或窗口条件会回退。
 - `checkAndSwitchMode()`：根据流量、余额和价格条件检查交易模式切换。
@@ -118,12 +119,15 @@ Operator 地址由 Owner 配置。Gateway 不提供任意 calldata 转发；用�
 
 ### 业务参数
 
-- `MiningSystem.setReleaseDays(days)`：设置新的整数释放天数；变更只影响之后产生的 OB，历史收益保留产生时的释放周期。
+- `MiningSystem.setReleaseDays(days)`：设置新的全局整数释放天数。已经释放的收益保持不变；全部尚未释放收益从修改时刻开始按新周期重新线性释放；之后新增收益同样使用当前周期。
 - `ReferralRegistry.setReferralDepth(depth)`：设置邀请遍历深度，范围 1-100。
 - `TradingRouter.configureAssessment(token,dailyRequirementUsdt)`：设置考核代币合约和每日 USDT 考核额；代币为零地址且额度为 0 表示关闭考核。资格要求为累计总交易额达标，且累计买入额必须严格超过要求的 50%。
 - `TradingRouter.setNewUserProtectionDays(days)`：设置新用户保护期。
 - `TeamPerformance.setHoldingRequirement(level,usdtAmount)`：设置 V2-V7 等级的 OB 持仓要求；传 0 表示关闭该等级持仓要求。
+- `TeamPerformance.setOperatorLevelFloor(account,level)`：为至少真实激活过一张矿机卡的用户设置 V0-V7 团队等级下限。有效等级取业绩计算等级与该下限的较高值；`level=0` 清除下限。非 Operator、用户未参与质押或等级大于 7 时交易回滚。
 - `NodeRewardPool.setNetworkRewardBps(nodeType,bps)`：调整节点网络奖励比例，不能超过合约上限。
+- `NodeRewardPool.aggregateStatus(account,nodeType)`：查询当前代次、有效份额、聚合毛收益、聚合上限、待领取奖励和是否已达到同步出局条件。
+- `NodeRewardPool.groupExit(account,nodeType,generation)`：查询历史代次的出局时间、份额和最终聚合收益。
 - `InteractionPool.setSwitchMultipliers(poolToPair,recovery,pairOutflow)` 或三个单项 setter：调整交易模式切换倍数。
 - `TradingModeController.setFlowSwitchThresholds(dailyOutflowBps,sevenDayNetOutflowBps)`：调整每日/七日资金流切换阈值，单位为基点，最大 10,000。
 - `TradingModeController.setPriceRecoveryThresholds(priceRecoveryBps,priceDropRecoveryBps)`：调整 Pair 模式恢复所需的价格阈值，单位为基点，最大 10,000。
@@ -157,29 +161,29 @@ Owner 负责一次性初始化和高权限变更：`transferOwnership`、UUPS `u
 ## 部署结果
 | 合约 | Proxy 地址 | Implementation 地址 |
 |---|---|---|
-| OB Gateway | `0x8e7377601343A2a6cfFDA444682F61FE794341C1` | `0x329C6A98dadffF7D555b060Bff865c645f93311d` |
-| Interaction Pool | `0x0886f69A90E37DF485548417a5617f4c4b850cbB` | `0xB1f5FdC677B0E598D938e9eD96A9Feaff2d6EE7a` |
-| Referral Registry | `0xb157DF2162b3e0727baA860068A9A06Ac7B84ae2` | `0x94dd18eB91FA36ee81D278d7AeAbF0e791169024` |
-| Card Manager | `0x0661B9388d559730D65f39A4E0C64B774ca618f2` | `0x22eA59eFeDb03f323FD3d3362e73BD4937c039Fe` |
-| Reward Distributor | `0x02e1b131AAe4Fc3fa27213Ed06c7cE9a773Ff519` | `0x5f477b6FB54187A8cCBFA554dbD7988FAe992300` |
-| Node Reward Pool | `0x8521771240262b1b078D59a7E0AaE6Db05802160` | `0xd493150cb4DC7a7ca53c7AC6A027F42c13889aE0` |
-| Organization Benefit | `0x26c8cd9fD301DD33487096608c2e1605d3Ee7bf6` | `0x99329eb9b0B12f02478299C419D4f4fD7496518f` |
-| Team Performance | `0x26fD88cd0e54058632a625682c26ea8A8a1EeE02` | `0x8e1AC6242750Dab7734604216EA0439bdB951B0D` |
-| Team Eligibility Manager | `0xc4A477d173414680ECDC5ce1C7d3092C9773A4e2` | `0xC361d87733163389bdBABe415d5F5eAD696A5E05` |
-| Mining Earnings Ledger | `0x90554fc1DcFdc6D934E2241F92F9dBD2a1D3eB3C` | `0x398C1ec4ff9De1B225425795D1bBD4AD881866de` |
-| Mining Earnings Settlement | `0xB52ea2257dCD1948C0aCd9aC81877eFE301BeeE3` | `0xeec970E4797F1a670bd32dC2dAa242Cb4019348A` |
-| Mining System | `0x6E6f02982A1850fd3A86Fb04F9F475086B1757b1` | `0x6Dbd42866a3c6a6206037705eB2b4870f45D5Cf9` |
-| Trading Mode Controller | `0xC1999599f7373A138b1F12F76e442Ce398d22cC8` | `0xD8259ABC45B07f7D195dFf6A0eaE358D1F0AB7EE` |
-| Trading Router | `0xf432661823bA7d80ce2d3406666C1b221c2D4968` | `0x44D8302cC0613c258271f54D879E010D75C97D20` |
-| Card Composer | `0x649401AECE3e547b7A4e0FfdE9D9dE97Ad9677D8` | `0xa0baffff466de4e26492b9F2772C3faf4Ef9BCc1` |
-| Price Oracle | `0x995c135864a9ff42A52bD58deeA91a6d5d09b5b4` | `0x6C79a30C6a62BeE691fcd926008Bea20cB7c54f5` |
-| User Dashboard | `0xd30A57B666813004634BE120735C567B85C31f0F` | `0x4C136ac1988eBb6E5D234b9F2D907f9E1c41BbB2` |
+| OB Gateway | `0x51aFDA34535EFbe290942CBb049113519Deba267` | `0x08573C7F23af5CC92CA9B5BE845e399D106D8026` |
+| Interaction Pool | `0x47CD36eEe13352c13A08bb3cFc7EFB4A42541415` | `0x15E7ED2AFd868Cd74cF9AFa215C21878Fd69a598` |
+| Referral Registry | `0x687D20F2c7cD3C50C05aa390Db6F3D379F288Dfa` | `0x6bD73f7FE8EeA5a66E8667bADd1318a7e0e6a02A` |
+| Card Manager | `0x0cB923Ff3e1bcD27b7E120E66c4422564A677a2A` | `0x5278A714d56d1674b62dB0bEc650404d94A2a982` |
+| Reward Distributor | `0x56f93027F1E4a834841eDBcD5AF66D42389D0601` | `0x65396e8cDe4686a8fD4F16E7426F391D8c9dB6F2` |
+| Node Reward Pool | `0xAb2ac3B3F709E741d3e7ABF43Bf9f50AAc25208A` | `0x98fF85E2cacEe7Bca80bDE8F9BC3455dfB3adD04` |
+| Organization Benefit | `0xf483D673Ad9a7eaACDc2CC45aE5c58162c95968e` | `0xEb2FF59EDdA81bd3AC748863dcb4202CEa2A045e` |
+| Team Performance | `0xc6E4556C85847F6EB5215B34367f556bFc962d55` | `0xf526aa853Ba6B8008F50e8Cd3EC5a2F7987B21B3` |
+| Team Eligibility Manager | `0xfE4a2d497DCE1e59fBc6d53d210C979dc95883ca` | `0xD464038d543d17B99c6c7C42676bc700275a1488` |
+| Mining Earnings Ledger | `0xe47a18A88f592C3d4D95723aDe79F3F4c77996b9` | `0x6482D7F8f0499E512E12E84dfd4e718Fb0Faa73F` |
+| Mining Earnings Settlement | `0xF041C4a31a0d7593f30be12d19D3bBB2a4d1bb62` | `0xc8F816564b3E689B0EC590838122Dd13E2002559` |
+| Mining System | `0x775f7f96B17AA24D3A35301fbaf8EFE26A28Dfd3` | `0x57abAe9575Bb890B0683503fE64C929511614c13` |
+| Trading Mode Controller | `0xB76b56BD730cbaC1E5D9e896285AC84D0fC95870` | `0xd150a39e7dE3Bf2699B9b6Fd3A1Ab48DadBE1C35` |
+| Trading Router | `0xCe2E5BF9147Ef6475e8d99682E535BbA8122F9dD` | `0x58E5CCb498C9179aE04Bd9368382B2ee6678175e` |
+| Price Oracle | `0xAa327E9a66e6FF0aAaeeef9867E0E96CF861F4f1` | `0x96E24B2f09BE9Ec8A8FFf00679f4c22261AB8B7B` |
+| User Dashboard | `0x2DC5b781B404d8De9ceB9Bf48D6F18700e8DA6d3` | `0x03A2101F42b3b94B4C611Aa161b2dD98C03cC367` |
 
-### 资产合约
+
+### 非代理合约列表
 | 合约 | 地址 |
 |---|---|
-| OB Token | `0x1237679550FE7AD121690136fC7793545BF2f5D1` |
-| OB/USDT Pair | `0xeecD9527A2c34ef03e79416733408D2108386121` |
-| Mining Card | `0xDbf3669B96Af981E06Ce799F15055D43219BF311` |
-| Organization Card | `0x070FAE43b74A68f0AA9E532c55d0c08Bbc98322C` |
-| Node Card | `0x765097df6962f259dAbAD8716a8C3aE4700025BD` |
+| OB Token | `0x805CFE426381BCFfed83415C0c064A99Df9E6cAD` |
+| OB/USDT Pair | `0x9DAeA5DE2000aB6C9649C7fb4Ea150F9359A692E` |
+| Mining Card | `0x594fcc72233E84B76c1a21a7A465400A24827855` |
+| Organization Card | `0x088acA843E6B6C5f394864b54ECeaB0FCc7950E5` |
+| Node Card | `0xe3714621F24FB7823f9d96FbDfD518B199210AE5` |
